@@ -379,21 +379,24 @@ async def handle_client(reader, writer, *, game_test=False, frontend=None, lobbi
 
 
 async def main(game_test=False, *, port=25000, tls_context=None, arena=None,
-               local_arena=False):
+               local_arena=False, bind_host="127.0.0.1", advertise_host=None):
     if game_test:
         LOG.info("Game test mode: incoming credentials are not validated")
-    with FrontendServer(("127.0.0.1", port), FrontendHandler) as frontend:
+    with FrontendServer((bind_host, port), FrontendHandler) as frontend:
         frontend.tls_context = tls_context
+        frontend.advertise_host = advertise_host
+        if local_arena:
+            arena = {**arena, "tcp_host": frontend.public_host, "udp_host": frontend.public_host}
         frontend.arena = arena
         lobbies = {}
         handler = partial(handle_client, game_test=game_test, frontend=frontend, lobbies=lobbies)
         async with (
-            await asyncio.start_server(handler, "127.0.0.1", 8090) as messaging,
-            await asyncio.start_server(handler, "127.0.0.1", 8190) as lobby,
+            await asyncio.start_server(handler, bind_host, 8090) as messaging,
+            await asyncio.start_server(handler, bind_host, 8190) as lobby,
         ):
             scheme = "https" if tls_context else "http"
-            LOG.info("Listening on %s://127.0.0.1:%s and TCP :8090/:8190",
-                     scheme, frontend.server_port)
+            LOG.info("Listening on %s://%s:%s and TCP :8090/:8190",
+                     scheme, bind_host, frontend.server_port)
             async with AsyncExitStack() as stack:
                 if local_arena:
                     await stack.enter_async_context(
@@ -402,13 +405,13 @@ async def main(game_test=False, *, port=25000, tls_context=None, arena=None,
                 with ExitStack() as listeners:
                     if local_arena and tls_context is not None:
                         nwayplay = listeners.enter_context(
-                            FrontendServer(("127.0.0.1", 7080), FrontendHandler)
+                            FrontendServer((bind_host, 7080), FrontendHandler)
                         )
                         nwayplay.tls_context = tls_context
                         nwayplay.nwayplay_frontend = frontend
                         frontend.local_nwayplay = True
                         listeners.enter_context(serve_http(nwayplay))
-                        LOG.info("NWayPlay HTTPS login on 127.0.0.1:7080")
+                        LOG.info("NWayPlay HTTPS login on %s:7080", bind_host)
                     listeners.enter_context(serve_http(frontend))
                     await asyncio.gather(messaging.serve_forever(), lobby.serve_forever())
 
@@ -416,11 +419,15 @@ async def main(game_test=False, *, port=25000, tls_context=None, arena=None,
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=25000)
+    parser.add_argument("--bind-host", default="127.0.0.1",
+                        help="IPv4 interface for the local listeners")
+    parser.add_argument("--advertise-host",
+                        help="IPv4 address or DNS name sent to clients")
     parser.add_argument("--cert", help="PEM certificate for the local HTTPS listener")
     parser.add_argument("--key", help="PEM private key for the local HTTPS listener")
     parser.add_argument("--arena-host", help="Host of a compatible arena server")
     parser.add_argument("--local-arena", action="store_true",
-                        help="Enable the experimental loopback arena handshake")
+                        help="Enable the experimental local arena handshake")
     parser.add_argument("--arena-tcp-port", type=int)
     parser.add_argument("--arena-udp-port", type=int)
     parser.add_argument("--game-test", action="store_true",
@@ -429,14 +436,15 @@ if __name__ == "__main__":
     if args.local_arena:
         if args.arena_host is not None:
             parser.error("--local-arena cannot be combined with --arena-host")
-        args.arena_host = "127.0.0.1"
         if args.arena_tcp_port is None:
             args.arena_tcp_port = 26000
         if args.arena_udp_port is None:
             args.arena_udp_port = 26000
+    if args.bind_host == "0.0.0.0" and not args.advertise_host:
+        parser.error("--bind-host 0.0.0.0 requires --advertise-host")
     arena_ports = (args.arena_tcp_port, args.arena_udp_port)
     if args.arena_host is not None or any(port is not None for port in arena_ports):
-        if not args.arena_host or not all(port is not None and 1 <= port <= 65535
+        if not (args.arena_host or args.local_arena) or not all(port is not None and 1 <= port <= 65535
                                           for port in arena_ports):
             parser.error("--arena-host requires valid --arena-tcp-port and --arena-udp-port")
     if bool(args.cert) != bool(args.key):
@@ -448,7 +456,7 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, stream=sys.stdout,
                         format="%(asctime)s %(levelname)s %(message)s")
     arena = None
-    if args.arena_host:
+    if args.arena_host or args.local_arena:
         arena = {
             "tcp_host": args.arena_host, "tcp_port": args.arena_tcp_port,
             "udp_host": args.arena_host, "udp_port": args.arena_udp_port,
@@ -456,6 +464,7 @@ if __name__ == "__main__":
         }
     try:
         asyncio.run(main(args.game_test, port=args.port, tls_context=context, arena=arena,
-                         local_arena=args.local_arena))
+                         local_arena=args.local_arena, bind_host=args.bind_host,
+                         advertise_host=args.advertise_host))
     except KeyboardInterrupt:
         pass

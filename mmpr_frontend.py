@@ -20,7 +20,7 @@ STARTUP_DATA = {
     "/data/league": {"leagues": []},
     "/data/message": {"messages": []},
     "/data/hero_level": {"hero_levels": []},
-    "/platform/verify_dlc": {"owned_list": ["1117450","1120460","1120461","1136310","1136311","1136312","1136313","1147380","1147381","1147382","1147383","1331010","1331011","1331020","1331021","1605840","1605870","1605871","1605872","1605873","1711030","1711031","1711032","1711033"]},
+    "/platform/verify_dlc": {"owned_list": ["1110100","1117450","1120460","1120461","1136310","1136311","1136312","1136313","1147380","1147381","1147382","1147383","1331010","1331011","1331020","1331021","1605840","1605870","1605871","1605872","1605873","1711030","1711031","1711032","1711033"]},
     "/platform/get_pids": {},
     "/platform/get_platform_ids": {},
 }
@@ -34,6 +34,7 @@ class FrontendServer(HttpServerTLS, ThreadingHTTPServer):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.advertise_host = None
         self.accounts = {}
         self.accounts_lock = threading.Lock()
         self.nwayplay_keys_changed = threading.Condition(self.accounts_lock)
@@ -43,6 +44,10 @@ class FrontendServer(HttpServerTLS, ThreadingHTTPServer):
         self.pending_lobby_matches = {}
         self.match_lobbies = {}
         self.completed_matches = {}
+
+    @property
+    def public_host(self):
+        return self.advertise_host or self.server_address[0]
 
     def reserve_lobby_match(self, lobby_id, players, queue_number=None):
         if self.arena is None or any(self.poll_match(pid)["match_id"] != "0" for pid in players):
@@ -155,7 +160,7 @@ class FrontendServer(HttpServerTLS, ThreadingHTTPServer):
 class FrontendHandler(HttpLogging, BaseHTTPRequestHandler):
     def frontend_url(self):
         scheme = "https" if self.server.tls_context else "http"
-        return f"{scheme}://127.0.0.1:{self.server.server_port}"
+        return f"{scheme}://{self.server.public_host}:{self.server.server_port}"
 
     def do_GET(self):
         path = urlsplit(self.path).path
@@ -173,7 +178,7 @@ class FrontendHandler(HttpLogging, BaseHTTPRequestHandler):
             "Connection": {
                 "frontendServer": self.frontend_url(),
                 "notificationServer": "",
-                "nwayplayServer": "https://127.0.0.1:7080",
+                "nwayplayServer": f"https://{self.server.public_host}:7080",
                 "spectatorServer": "",
             },
             "Patch": {"patchInfoURL": "", "patchCheckType": "None",
@@ -248,8 +253,8 @@ class FrontendHandler(HttpLogging, BaseHTTPRequestHandler):
         return 200, {
             "result": 0, "pid": pid, "accessToken": token,
             "domainList": [
-                {"name": "message_tcp", "host": "127.0.0.1", "port": 8090},
-                {"name": "lobby_tcp", "host": "127.0.0.1", "port": 8190},
+                {"name": "message_tcp", "host": frontend.public_host, "port": 8090},
+                {"name": "lobby_tcp", "host": frontend.public_host, "port": 8190},
             ],
         }
 

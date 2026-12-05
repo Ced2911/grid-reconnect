@@ -57,6 +57,22 @@ python .\mmpr_server.py --local-arena --cert .\cert.pem --key .\key.pem
 
 When both clients join the arena, the prototype selects the TCP relay and requests loading. Once both report 100%, it starts the first round, sends the game clock, and relays commands. At the end of the round, the arena compares both clients' reports, then starts the next round or publishes a local result. Rematches and ranking progression are not yet implemented. TCP and UDP ports default to 26000 and can be changed with `--arena-tcp-port` and `--arena-udp-port`.
 
+## LAN setup
+
+Run the local server with the LAN address of the host machine. Replace the example address with yours.
+
+```powershell
+python .\mmpr_server.py --local-arena --bind-host 192.168.1.50 --cert .\cert.pem --key .\key.pem
+```
+
+By default, the server advertises the bound IPv4 address to clients. Use `--advertise-host` to advertise a DNS name or a different address. Binding to `0.0.0.0` requires an explicit advertised host. Point the client’s hosts-file entries at the LAN server and use a trusted certificate that covers the HTTPS hostnames or IP addresses the client connects to.
+
+## Steam DLC verification
+
+`POST /platform/verify_dlc` returns DLC App IDs as strings in `data.owned_list`. In the inspected Steam client, `SteamPlatform.UpdateDLCState` uses that list to decide whether to ask Steam to install or uninstall a DLC. Returning an empty list can therefore make the game request removal of installed DLC.
+
+The gameplay check follows `ContentManager.IsDLCOwned` through `PlatformManager` to `SteamPlatform.IsDLCOwned`, which calls `SteamApps.IsDlcInstalled`. Adding IDs to the HTTP response can trigger an installation request for DLC available to the Steam account. Steam still controls the license and installation state, so the response alone cannot unlock an unlicensed DLC.
+
 ## Certificate trust
 
 The supplied `cert.pem` is a self-signed certificate for `localhost`, `127.0.0.1`, and `prod.prcon.nwaygames.com`. It expires on January 3, 2027 at 23:50:44 UTC. Replace it and its matching `key.pem` when it expires, and import the replacement certificate. Keep `key.pem` private; only import `cert.pem`. A client using its own trust store or certificate pinning may require additional configuration.

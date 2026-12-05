@@ -281,17 +281,18 @@ class ArenaDatagrams(asyncio.DatagramProtocol):
 
 @asynccontextmanager
 async def serve_arena(frontend, tcp_port, udp_port):
+    bind_host = frontend.server_address[0]
     loop = asyncio.get_running_loop()
     sessions = {}
     transport, _ = await loop.create_datagram_endpoint(
-        ArenaDatagrams, local_addr=("127.0.0.1", udp_port)
+        ArenaDatagrams, local_addr=(bind_host, udp_port)
     )
     try:
         async def handler(reader, writer):
             await handle_arena(reader, writer, frontend=frontend, udp_port=udp_port,
                                sessions=sessions)
 
-        async with await asyncio.start_server(handler, "127.0.0.1", tcp_port):
+        async with await asyncio.start_server(handler, bind_host, tcp_port):
             LOG.info("Local arena handshake on TCP %s and UDP %s", tcp_port, udp_port)
             yield
     finally:
