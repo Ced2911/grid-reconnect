@@ -20,7 +20,7 @@ STARTUP_DATA = {
     "/data/league": {"leagues": []},
     "/data/message": {"messages": []},
     "/data/hero_level": {"hero_levels": []},
-    "/platform/verify_dlc": {"owned_list": []},
+    "/platform/verify_dlc": {"owned_list": ["1117450","1120460","1120461","1136310","1136311","1136312","1136313","1147380","1147381","1147382","1147383","1331010","1331011","1331020","1331021","1605840","1605870","1605871","1605872","1605873","1711030","1711031","1711032","1711033"]},
     "/platform/get_pids": {},
     "/platform/get_platform_ids": {},
 }
@@ -194,6 +194,7 @@ class FrontendHandler(HttpLogging, BaseHTTPRequestHandler):
             "/auth/get_pid", "/auth/login", "/season/info", "/season/start", "/season/end",
             "/status/maintenance", "/nwayplay/login_key", "/user/sync_client_data", "/user/get_user",
             "/analytics/add", "/leaderboard/get_leaderboard", "/match/find",
+            "/user/set_crossplay",
             "/match/poll", "/match/cancel", "/match/get_match_result",
         }):
             logging.info("Unhandled HTTPS POST route on port %s: %s",
@@ -292,7 +293,7 @@ class FrontendHandler(HttpLogging, BaseHTTPRequestHandler):
                 "nwayplay_login_key": account["nwayplay_key"], "user_level": 1,
             }}
         if path == "/platform/verify_dlc" and not pid and not request.get("access_token"):
-            return 200, {"result": 0, "server_time": now, "data": {"owned_list": []}}
+            return 200, {"result": 0, "server_time": now, "data": STARTUP_DATA[path]}
         if not isinstance(pid, str) or not pid:
             return 400, {"result": -1}
         account = self.server.accounts.get(pid)
@@ -331,6 +332,12 @@ class FrontendHandler(HttpLogging, BaseHTTPRequestHandler):
             self.server.nwayplay_keys_changed.notify_all()
             return 200, reply
         season_id = now - now % SEASON_INTERVAL
+        season_info = {
+            "min_show_league": 0, "reward_banners": [], "reward_rank": 0,
+            "season_interval": SEASON_INTERVAL, "season_leaderboard": 1,
+            "season_now": season_id, "season_number": 1,
+            "season_prev": 0, "top_shown_count": 0,
+        }
         user_stats = {
             "league_id": 0, "rank": 0, "trophies": 0, "user_level": 1,
             "latest_season_id": season_id, "latest_season_played": 0,
@@ -342,16 +349,13 @@ class FrontendHandler(HttpLogging, BaseHTTPRequestHandler):
         if path in STARTUP_DATA:
             reply["data"] = STARTUP_DATA[path]
         elif path == "/season/info":
-            reply["data"] = {
-                "min_show_league": 0, "reward_banners": [], "reward_rank": 0,
-                "season_interval": SEASON_INTERVAL, "season_leaderboard": 1,
-                "season_now": season_id, "season_number": 1,
-                "season_prev": 0, "top_shown_count": 0,
-            }
+            reply["data"] = season_info
         elif path == "/season/start":
-            reply["data"] = {"season_id": season_id, "user_stats": user_stats}
+            reply["data"] = {"season_id": season_id, "season_info": season_info,
+                             "user_stats": user_stats}
         elif path == "/season/end":
-            reply["data"] = {"previous_season": previous_season, "user_stats": user_stats}
+            reply["data"] = {"previous_season": previous_season, "season_info": season_info,
+                             "user_stats": user_stats}
         elif path == "/user/sync_client_data":
             data = request.get("data")
             if not isinstance(data, dict):
@@ -377,9 +381,15 @@ class FrontendHandler(HttpLogging, BaseHTTPRequestHandler):
                 "time_created": account["created"], "data_version": account["sync_version"],
                 "match_version": 0, "heroes": {}, "play_stats": {},
                 "previous_season": previous_season,
-                "pvp_info": {"crossplay_enabled": False, "season_history": {}},
+                "pvp_info": {"crossplay_enabled": account.get("crossplay_enabled", True),
+                             "season_history": {}},
                 "recent_played": [], "user_stats": user_stats,
             })
+        elif path == "/user/set_crossplay":
+            enabled = request.get("crossplay_enabled")
+            if type(enabled) is not bool:
+                return 400, {"result": -1}
+            account["crossplay_enabled"] = enabled
         elif path == "/leaderboard/get_leaderboard":
             reply["data"] = {"leaderboard_items": [], "player_position": 0, "relative_items": []}
         elif path == "/match/find":
