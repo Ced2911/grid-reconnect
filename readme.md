@@ -82,13 +82,16 @@ Other distributions may use a different trust-store location and update command.
 
 ## Hosts file
 
-On the machine running the client, add this line to `/etc/hosts` on Linux, or to `C:\Windows\System32\drivers\etc\hosts` on Windows (edit it as administrator):
+On the machine running the client, add these lines to `/etc/hosts` on Linux, or to `C:\Windows\System32\drivers\etc\hosts` on Windows (edit it as administrator):
 
 ```text
+127.0.0.1 lobby.nwayplay.io
+127.0.0.1 message.nwayplay.io
 127.0.0.1 prod.prcon.nwaygames.com
+127.0.0.1 api.nwayplay.io
 ```
 
-This redirects the frontend hostname to the local server or proxy. The services listen on loopback, so the client and server or proxy must run on the same machine. Remove the line to restore normal DNS resolution.
+This redirects these hostnames to the local server or proxy. The services listen on loopback, so the client and server or proxy must run on the same machine. Remove these lines to restore normal DNS resolution.
 
 ## Capture proxy
 
